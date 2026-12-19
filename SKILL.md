@@ -30,7 +30,7 @@ Five stages, all local (no cloud API, no upload):
 | Stage | Tool / model | License | Runs on |
 |-------|--------------|---------|---------|
 | 1 decode | ffmpeg -> 48 kHz mono f32 | - | CPU |
-| 2 isolate (denoise) | **Inworld Voice Isolator v1** (64M, 48 kHz, 8 s windows) via `inworldvoice` Rust CLI | Apache-2.0 | Vulkan GPU (~10x RT on RTX 5070 Ti), CPU fallback |
+| 2 isolate (denoise) | **Inworld Voice Isolator v1** (64M, 48 kHz, 8 s windows) via `inworldvoice` Rust CLI | Apache-2.0 | Vulkan or Dx12 GPU (~8-10x RT on RTX 5070 Ti), CPU fallback |
 | 3 restore (optional) | **Resemble Enhance** ONNX fp16 (denoise + BWE, 44.1 kHz) | MIT | WSL CUDA, else CPU (slow) |
 | 4 master | ffmpeg DSP chain: HPF 75 Hz -> low-mid cut -> presence +4 dB @ 3.3 kHz -> air +3.5 dB @ 9 kHz -> de-esser -> 2:1 compressor -> static gain -> -1.5 dBTP limiter | - | CPU (seconds) |
 | 5 verify | LUFS / TP / LRA (ebur128), SNR, LTASS presence, DNSMOS P.835 + P.808 | - | CPU |
@@ -118,8 +118,9 @@ Useful flags:
    (`The parameter is incorrect`). DirectML is not a usable backend for Resemble Enhance
    ONNX on this box - use WSL CUDA or CPU.
 3. `inworldvoice --gpu` can throw `Validation Error / Parent device is lost` (wgpu Vulkan
-   device-lost) right after another GPU process crashed. It is transient: wait/retry, the
-   pipeline retries on CPU automatically. Don't leave `--gpu` retries unguarded.
+   device-lost) right after another GPU process crashed. The pipeline retries the same
+   GPU with `WGPU_BACKEND=dx12` (works: 8.4x RT vs 10.2x on Vulkan) and only then falls
+   back to CPU. Both GPU backends use the same NVIDIA adapter.
 4. ffmpeg `deesser` at `i>=0.3` removes 5 dB of presence from this kind of voice - it
    sounds dull. 0.10-0.15 is the sweet spot.
 5. `loudnorm` silently falls back to dynamic mode when the needed gain would exceed the

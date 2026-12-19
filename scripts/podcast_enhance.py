@@ -202,18 +202,33 @@ def stage_isolate(src_wav, dst_wav, device="auto", log=print):
     exe = which("inworldvoice", "INWORLDVOICE")
     if not exe:
         raise RuntimeError("inworldvoice binary not found - see references/setup.md")
-    attempts = [["--gpu"], ["--cpu"]] if device == "auto" else [[f"--{device}"]]
+    # GPU order: Vulkan first, then Dx12 (set via WGPU_BACKEND; the wgpu Vulkan
+    # backend occasionally reports "Parent device is lost" while Dx12 still works),
+    # then CPU. `device` pins one backend explicitly.
+    if device == "auto":
+        attempts = [(["--gpu"], None), (["--gpu"], "dx12"), (["--cpu"], None)]
+    elif device == "gpu":
+        attempts = [(["--gpu"], None), (["--gpu"], "dx12")]
+    else:
+        attempts = [(["--cpu"], None)]
     last = None
-    for flags in attempts:
+    for flags, backend in attempts:
         t0 = time.time()
-        p = subprocess.run([exe, *flags, "-o", str(dst_wav), str(src_wav)], capture_output=True, text=True)
+        env = dict(os.environ)
+        if backend:
+            env["WGPU_BACKEND"] = backend
+        p = subprocess.run([exe, *flags, "-o", str(dst_wav), str(src_wav)],
+                           capture_output=True, text=True, env=env)
         if p.returncode == 0 and Path(dst_wav).exists():
             speed = next((l.strip() for l in p.stdout.splitlines() if "real time" in l), "")
-            log(f"  isolate [{flags[0]}] {time.time() - t0:.1f}s  {speed}")
-            return flags[0].strip("-")
+            label = flags[0].strip("-") + (f"/{backend}" if backend else "")
+            log(f"  isolate [{label}] {time.time() - t0:.1f}s  {speed}")
+            return label
         last = p.stderr[-500:] + p.stdout[-500:]
-        if flags == ["--gpu"] and len(attempts) > 1:
-            log("  isolate --gpu failed, retrying on CPU")
+        nxt = attempts[attempts.index((flags, backend)) + 1] if attempts.index((flags, backend)) + 1 < len(attempts) else None
+        if nxt:
+            log(f"  isolate {flags[0]}{('/' + backend) if backend else ''} failed, retrying with "
+                f"{nxt[0][0]}{('/' + nxt[1]) if nxt[1] else ''}")
         else:
             log(f"  isolate failed: {last.strip()[:300]}")
     raise RuntimeError(f"inworldvoice failed: {last}")

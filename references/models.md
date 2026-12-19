@@ -63,6 +63,9 @@ Reading:
   to force, `--restore never` to skip).
 - Plain EQ/compression barely moves DNSMOS (it is not a mastering metric) - that
   is expected; use it to compare models, and LUFS/TP/spectral tilt for mastering.
+- Restore cost (17.8 s clip, nfe 32): Windows CPU 254 s, WSL CPU 55-85 s, WSL CUDA
+  46-53 s. CUDA barely helps this graph set, so WSL is chosen for the faster CPU
+  runtime more than for the GPU.
 
 ## Why not the others
 

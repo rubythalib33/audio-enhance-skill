@@ -61,9 +61,21 @@ fp16/pipeline.py     (reference; this skill ships its own resemble_onnx.py)
 ```
 
 Download from `https://huggingface.co/moonbox-dev/resemble-enhance-ONNX/resolve/main/fp16/<file>`.
-On this network HF single-stream is slow/flaky (~60 KB/s, stalls); use a parallel
-range downloader (`scripts` history: 16 connections -> ~1.5 MB/s, decoder in 5 min).
-Verify with `sha256sum` against the prefixes above before use.
+On this network HF single-stream is slow/flaky (~60 KB/s, stalls); use the bundled
+`scripts/hf_parallel_download.py` (16 connections -> ~1.5 MB/s, decoder in 5 min):
+
+```bash
+VPY="C:/Users/rubya/.venvs/audio-enhance/Scripts/python.exe"
+"$VPY" ".../audio-enhance/scripts/hf_parallel_download.py" \
+  --repo moonbox-dev/resemble-enhance-ONNX \
+  --files fp16/denoiser.onnx fp16/encoder.onnx fp16/cfm.onnx fp16/decoder.onnx fp16/config.json fp16/pipeline.py \
+  --out "C:/Users/rubya/AppData/Local/JuruOlah/models/audio-enhance/resemble-enhance-onnx"
+sha256sum "C:/Users/rubya/AppData/Local/JuruOlah/models/audio-enhance/resemble-enhance-onnx/fp16/"*.onnx
+```
+
+A download interrupted mid-way still shows the full file SIZE (the file is truncated to
+its final size up front) - always verify with `sha256sum` against the prefixes above
+before running inference.
 
 ## WSL2 GPU restore (optional)
 
@@ -71,7 +83,7 @@ Verify with `sha256sum` against the prefixes above before use.
 is CPU-only (~0.07x RT) because torch CUDA is blocked; WSL2 gets the GPU through CUDA.
 
 ```bash
-wsl -e bash -lc '
+WSL_UTF8=1 wsl -e bash -lc '
 uv venv $HOME/.venvs/audio-enhance --python python3.12
 uv pip install --python $HOME/.venvs/audio-enhance/bin/python --index-url https://download.pytorch.org/whl/cpu torch torchaudio
 uv pip install --python $HOME/.venvs/audio-enhance/bin/python onnxruntime-gpu \
@@ -87,8 +99,30 @@ $HOME/.venvs/audio-enhance/bin/python -c "import torch, torchaudio, onnxruntime;
 Then `--restore-provider auto` (default) detects the WSL venv via `have_wsl()` and runs
 `resemble_onnx.py --provider cuda` inside WSL; any failure falls back to CPU.
 
+Measured restore speed for the 17.8 s reference clip (nfe 32, lambd 0.5):
+
+| Where | Backend | Time | Note |
+|---|---|---|---|
+| Windows venv | CPU (onnxruntime 1.32) | 254 s (0.07x RT) | fallback, slow |
+| WSL venv | CPU (onnxruntime-gpu 1.22, CUDA EP loaded) | 55-85 s (0.2-0.3x RT) | ~3-4x faster than Windows CPU |
+| WSL venv | CUDA EP | 46-53 s (0.36x RT) | barely faster than WSL CPU; the graphs are small/32-step |
+| Windows | DirectML EP | crash on decoder ConvTranspose | unusable |
+
+Dependency note: `onnxruntime-gpu==1.22.0` (CUDA 12 + cuDNN 9) works with the
+`nvidia-*-cu12` pip packages (`cublas`, `cudnn`, `cufft`, `curand`, `cuda-runtime`).
+onnxruntime-gpu 1.32 wants CUDA 13 (`libcublas.so.13`) and fails to create the CUDA
+provider with cu12 packages. Missing `libcurand.so.10` -> `uv pip install nvidia-curand-cu12`.
+
 Note: WSL2 has no Vulkan GPU for the Rust CLI (`/dev/dxg` works for CUDA only), so keep
 isolation on the Windows side.
+
+Calling WSL from the Windows bash: pass the Linux script in SINGLE quotes
+(`wsl -e bash -lc '...$HOME...'`) so `$HOME` is expanded inside Linux, not by the
+Windows shell; from the agent terminal tool prefer `wsl -e bash -lc "...\$HOME..."`
+(escaped) for the same reason. Prefix `WSL_UTF8=1` when the output will be parsed -
+`wsl -l -v` etc. otherwise print UTF-16 with NUL bytes. WSL network is much faster
+than the Windows side here (PyPI ~2.3 MB/s, HF ~1.6 MB/s vs 60 KB/s on Windows) -
+install packages inside WSL, download models there and copy once.
 
 ## Re-running the sample
 

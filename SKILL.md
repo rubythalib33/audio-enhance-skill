@@ -138,6 +138,7 @@ Useful flags:
 |------|---------|
 | `scripts/podcast_enhance.py` | orchestrator: decode -> isolate -> restore -> master -> verify |
 | `scripts/resemble_onnx.py` | Resemble Enhance ONNX runner (provider cuda/dml/cpu, lambd/nfe/seed) |
+| `scripts/hf_parallel_download.py` | resumable 16-connection HF downloader for the model graphs when single-stream stalls |
 | `references/models.md` | research: every candidate model, benchmarks, why these two |
 | `references/chain.md` | mastering chain math, filter choices, targets |
 | `references/setup.md` | venv, models, WSL CUDA, env vars, re-install |
